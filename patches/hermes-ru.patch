@@ -1,0 +1,1474 @@
+diff --git a/agent/reasoning_effort.py b/agent/reasoning_effort.py
+index 2a45c88bd8..859b437923 100644
+--- a/agent/reasoning_effort.py
++++ b/agent/reasoning_effort.py
+@@ -355,6 +355,9 @@ def explicit_route_efforts(
+     else the managed local catalog's chat-template list; ``()`` when neither names any (the route
+     then takes the generic vocabulary). The entry clamp and the Desktop/``/reasoning`` level menus
+     read this one answer, so a menu never offers a level the wire would remap."""
++    from hermes_cli.ru_catalog import EFFORTS, MODELS
++    if model in MODELS.get(provider, ()):
++        return EFFORTS if provider == "openuncensored" else ("none", *EFFORTS)
+     declared = declared_route_efforts(provider, model, base_url, config)
+     if declared:
+         return declared
+diff --git a/apps/desktop/index.html b/apps/desktop/index.html
+index 7eb0a7974f..9bb00fd674 100644
+--- a/apps/desktop/index.html
++++ b/apps/desktop/index.html
+@@ -1,5 +1,5 @@
+ <!doctype html>
+-<html lang="en">
++<html lang="ru">
+   <head>
+     <meta charset="UTF-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
+@@ -55,10 +55,16 @@
+       html[data-hermes-boot-paint]:not([data-hermes-mode]):not([data-hermes-glass]) body {
+         background-color: var(--hermes-boot-background);
+       }
++      html[data-hermes-boot-paint] #ru-start {
++        position: fixed; inset: 0; margin: 0;
++        display: grid; place-content: center; color: CanvasText;
++        font: 500 14px system-ui, sans-serif;
++      }
++      #ru-start { display: none; }
+     </style>
+   </head>
+   <body>
+-    <div id="root" class="scrollbar-dt"></div>
++    <div id="root" class="scrollbar-dt"><p role="status" id="ru-start">Открываем Hermes…</p></div>
+     <script type="module" src="/src/entry.ts"></script>
+   </body>
+ </html>
+diff --git a/apps/desktop/src/app/agent-settings/settings-editor.tsx b/apps/desktop/src/app/agent-settings/settings-editor.tsx
+index f592b36994..09f8c2431c 100644
+--- a/apps/desktop/src/app/agent-settings/settings-editor.tsx
++++ b/apps/desktop/src/app/agent-settings/settings-editor.tsx
+@@ -3,7 +3,6 @@ import './settings-editor.css'
+ import { type KeyboardEvent, type ReactNode, useLayoutEffect, useMemo, useRef } from 'react'
+ import { useLocation, useNavigate } from 'react-router'
+ 
+-import { Button } from '@/components/ui/button'
+ import { TabDropdown } from '@/components/ui/tab-dropdown'
+ import { useI18n } from '@/i18n'
+ 
+@@ -317,7 +316,7 @@ interface AgentProviderSettingsProps extends SettingsPageProps {
+ }
+ 
+ // Providers & Keys (Figma 895:21016): accounts, then API keys, then custom endpoints under Advanced.
+-const PROVIDER_SECTIONS = ['accounts', 'keys'] as const
++const PROVIDER_SECTIONS = ['keys'] as const
+ 
+ function AgentProviderSettings({
+   params,
+@@ -328,12 +327,10 @@ function AgentProviderSettings({
+ }: AgentProviderSettingsProps) {
+   const { t } = useI18n()
+   const c = useAgentSettingsEditorCopy()
+-  const layout = useAgentSettingsLayoutCopy()
+   const requested = params.get('pview')
+   const known = !requested || PROVIDER_VIEWS.includes(requested as ProviderView)
+ 
+   const titles: Record<(typeof PROVIDER_SECTIONS)[number], string> = {
+-    accounts: t.settings.nav.providerAccounts,
+     keys: t.settings.nav.providerApiKeys
+   }
+ 
+@@ -367,16 +364,6 @@ function AgentProviderSettings({
+           {providers(view)}
+         </section>
+       ))}
+-      <SettingsDisclosure
+-        description={layout.summaries.providers}
+-        open={requested === 'custom-endpoints'}
+-        title={t.settings.sections.advanced}
+-      >
+-        {providers('custom-endpoints')}
+-      </SettingsDisclosure>
+-      {requested === 'local' && (
+-        <Button onClick={() => onViewChange('local')}>{t.settings.nav.providerLocalModels}</Button>
+-      )}
+     </SettingsOverview>
+   )
+ }
+diff --git a/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx b/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
+index 79972cb629..6f6a03bd78 100644
+--- a/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
++++ b/apps/desktop/src/app/chat/sidebar/simplified-global-nav.tsx
+@@ -260,7 +260,7 @@ function GlobalNavWingBadge({
+       <button
+         aria-controls={navId}
+         aria-expanded={!collapsed}
+-        aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
++        aria-label={collapsed ? 'Развернуть боковое меню' : 'Свернуть боковое меню'}
+         className="portal-nav-wing-badge"
+         data-slot="global-nav-badge"
+         onClick={onToggle}
+diff --git a/apps/desktop/src/app/command-palette/settings-destinations.ts b/apps/desktop/src/app/command-palette/settings-destinations.ts
+index 02a8c144c3..b1ae537b5e 100644
+--- a/apps/desktop/src/app/command-palette/settings-destinations.ts
++++ b/apps/desktop/src/app/command-palette/settings-destinations.ts
+@@ -48,12 +48,6 @@ const DESTINATIONS: readonly SettingsDestination[] = [
+     key: 'billing',
+     tab: 'billing'
+   },
+-  {
+-    icon: Zap,
+-    keywords: ['accounts', 'sign in', 'oauth', 'login', 'subscription', 'models', 'anthropic', 'openai'],
+-    key: 'providerAccounts',
+-    tab: 'providers&pview=accounts'
+-  },
+   {
+     icon: KeyRound,
+     keywords: ['providers', 'api key', 'keys', 'secrets', 'tokens', 'egress', 'iron proxy', 'sandbox proxy'],
+diff --git a/apps/desktop/src/app/settings/index.tsx b/apps/desktop/src/app/settings/index.tsx
+index 4b0d9220f8..31c9a22b2b 100644
+--- a/apps/desktop/src/app/settings/index.tsx
++++ b/apps/desktop/src/app/settings/index.tsx
+@@ -450,7 +450,7 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged, statu
+   }, [activeView, setActiveView])
+   // Providers subnav (Accounts vs API keys) lives in its own param so each
+   // sub-view is deep-linkable and survives a refresh.
+-  const [providerView, setProviderView] = useRouteEnumParam<ProviderView>('pview', PROVIDER_VIEWS, 'accounts')
++  const [providerView, setProviderView] = useRouteEnumParam<ProviderView>('pview', PROVIDER_VIEWS, 'keys')
+   const [keysView] = useRouteEnumParam<KeysView>('kview', KEYS_VIEWS, 'tools')
+   const [billingView] = useRouteEnumParam<BillingSubView>('bview', BILLING_VIEWS, 'overview')
+   const billingState = useBillingState()
+@@ -484,7 +484,7 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged, statu
+   )
+ 
+   const openProviderView = useCallback(
+-    (view: ProviderView) => openSubView('providers', 'pview', view, 'accounts'),
++    (view: ProviderView) => openSubView('providers', 'pview', view, 'keys'),
+     [openSubView]
+   )
+ 
+@@ -577,13 +577,6 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged, statu
+           {
+             active: activeView === 'providers',
+             children: [
+-              {
+-                active: activeView === 'providers' && providerView === 'accounts',
+-                icon: codiconIcon('account'),
+-                id: 'pview:accounts',
+-                label: t.settings.nav.providerAccounts,
+-                onSelect: () => openProviderView('accounts')
+-              },
+               {
+                 active: activeView === 'providers' && providerView === 'keys',
+                 icon: KeyRound,
+@@ -591,28 +584,6 @@ export function SettingsView({ onClose, onConfigSaved, onMainModelChanged, statu
+                 label: t.settings.nav.providerApiKeys,
+                 onSelect: () => openProviderView('keys')
+               },
+-              {
+-                active: activeView === 'providers' && providerView === 'custom-endpoints',
+-                icon: Globe,
+-                id: 'pview:custom-endpoints',
+-                label: t.settings.nav.providerCustomEndpoints,
+-                onSelect: () => openProviderView('custom-endpoints')
+-              },
+-              // Local models ships behind the --local launch flag: no flag, no
+-              // nav entry (the pane itself also refuses to render, so a stale
+-              // ?pview=local deep link falls back to accounts-shaped emptiness
+-              // rather than a hidden feature).
+-              ...($localModelsEnabled.get()
+-                ? [
+-                    {
+-                      active: activeView === 'providers' && providerView === 'local',
+-                      icon: Cpu,
+-                      id: 'pview:local',
+-                      label: t.settings.nav.providerLocalModels,
+-                      onSelect: () => openProviderView('local')
+-                    }
+-                  ]
+-                : [])
+             ],
+             gapBefore: true,
+             icon: Zap,
+diff --git a/apps/desktop/src/app/settings/providers-settings.tsx b/apps/desktop/src/app/settings/providers-settings.tsx
+index 68b43b5eb5..d567b6724b 100644
+--- a/apps/desktop/src/app/settings/providers-settings.tsx
++++ b/apps/desktop/src/app/settings/providers-settings.tsx
+@@ -36,7 +36,7 @@ import { $connectionsRegistry } from '@/store/connection-registry-state'
+ import { activeGatewayConnectionId } from '@/store/gateway'
+ import { $localModelsEnabled } from '@/store/local-models-flag'
+ import { notify, notifyError } from '@/store/notifications'
+-import { $desktopOnboarding, startManualLocalEndpoint, startManualProviderOAuth } from '@/store/onboarding'
++import { $desktopOnboarding, startManualProviderOAuth } from '@/store/onboarding'
+ import { $settingsRequestProfile } from '@/store/settings-scope'
+ import { usePortalShell } from '@/store/shell-variant'
+ import type { EnvVarInfo, OAuthProvider } from '@/types/hermes'
+@@ -120,7 +120,7 @@ function buildProviderKeyGroups(vars: Record<string, EnvVarInfo>): ProviderKeyGr
+   const buckets = new Map<string, [string, EnvVarInfo][]>()
+ 
+   for (const [key, info] of Object.entries(vars)) {
+-    if (info.category !== 'provider') {
++    if (info.category !== 'provider' || !['OPENUNCENSORED_API_KEY', 'DEEPSEEK_API_KEY'].includes(key)) {
+       continue
+     }
+ 
+@@ -767,34 +767,6 @@ function NoProviderKeys() {
+ // Pass reason: null — the onboarding overlay renders an unmapped reason string
+ // verbatim as a banner (see ReasonNotice in onboarding/index.tsx), and we don't
+ // want a raw identifier like "providers-keys-tab" showing as literal text.
+-function LocalEndpointRow({ onOpen }: { onOpen: (reason: null | string) => void }) {
+-  const { t } = useI18n()
+-  const redesign = usePortalShell()
+-  const copy = t.settings.providers.localEndpoint
+-
+-  return (
+-    <RowButton
+-      className={cn(
+-        'group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 text-left transition-colors',
+-        redesign
+-          ? 'portal-row-bleed-hover w-full py-2.5'
+-          : 'w-full rounded-[6px] px-3 py-2.5 hover:bg-(--ui-control-hover-background)'
+-      )}
+-      onClick={() => onOpen(null)}
+-    >
+-      <div className="flex min-w-0 flex-col gap-0.5">
+-        <span className="truncate text-[length:var(--conversation-text-font-size)] font-semibold">{copy.title}</span>
+-        <span className="truncate text-[length:var(--conversation-caption-font-size)] leading-5 text-muted-foreground">
+-          {copy.description}
+-        </span>
+-      </div>
+-      <ChevronRight className="size-4 text-muted-foreground transition group-hover:text-foreground" />
+-    </RowButton>
+-  )
+-}
+-
+-/** OAuth providers for the owner: best-effort (a failed read just hides the panel), re-read when
+- *  the onboarding overlay that owns sign-in closes. `settled` once the first read has answered. */
+ function useOAuthProviders(requestScope: Parameters<typeof listOAuthProviders>[0], onboardingActive: boolean) {
+   const [providers, setProviders] = useState<OAuthProvider[]>([])
+   const [settled, setSettled] = useState(false)
+@@ -866,8 +838,10 @@ export function ProvidersSettings({
+   onMainModelChanged,
+   onViewChange,
+   showViewSwitcher = false,
+-  view
++  view: requestedView
+ }: ProvidersSettingsProps) {
++  // Older deep links into this page must land on the same native key forms.
++  const view = (requestedView === 'keys' ? requestedView : 'keys') as ProviderView
+   const { t } = useI18n()
+   const redesign = usePortalShell()
+   const scopeProfile = useStore($settingsRequestProfile)
+@@ -1063,10 +1037,7 @@ export function ProvidersSettings({
+         label={t.settings.nav.providers}
+         onChange={onViewChange}
+         tabs={[
+-          { id: 'accounts', label: t.settings.nav.providerAccounts },
+-          { id: 'keys', label: t.settings.nav.providerApiKeys },
+-          { id: 'custom-endpoints', label: t.settings.nav.providerCustomEndpoints },
+-          ...($localModelsEnabled.get() ? [{ id: 'local' as const, label: t.settings.nav.providerLocalModels }] : [])
++          { id: 'keys', label: t.settings.nav.providerApiKeys }
+         ]}
+         value={view}
+       />
+@@ -1077,7 +1048,6 @@ export function ProvidersSettings({
+       <RedesignProviderKeys
+         header={viewTabs}
+         keyGroups={keyGroups}
+-        onLocalEndpoint={() => startManualLocalEndpoint(null, requestScope)}
+         onQueryChange={setKeyQuery}
+         onToggle={name => setOpenProvider(prev => (prev === name ? null : name))}
+         openProvider={openProvider}
+@@ -1102,7 +1072,6 @@ export function ProvidersSettings({
+       <SettingsContent>
+         {viewTabs}
+         <SettingsProfileScope className="mb-5" />
+-        <LocalEndpointRow onOpen={reason => startManualLocalEndpoint(reason, requestScope)} />
+         {keyGroups.length > 0 ? (
+           <div className="grid gap-3">
+             <SearchField
+@@ -1188,7 +1157,6 @@ interface RedesignProviderKeysProps {
+   openProvider: null | string
+   query: string
+   rowProps: KeyRowProps
+-  onLocalEndpoint: () => void
+   onQueryChange: (query: string) => void
+   onToggle: (name: string) => void
+ }
+@@ -1201,7 +1169,6 @@ function RedesignProviderKeys({
+   openProvider,
+   query,
+   rowProps,
+-  onLocalEndpoint,
+   onQueryChange,
+   onToggle
+ }: RedesignProviderKeysProps) {
+@@ -1250,7 +1217,6 @@ function RedesignProviderKeys({
+               value={query}
+             />
+             <SettingsCard className="provider-keys-card">
+-              <LocalEndpointRow onOpen={onLocalEndpoint} />
+               {others.length > 0 ? rows(others) : <SettingsEmptyRow title={t.settings.providers.noKeysMatch} />}
+             </SettingsCard>
+           </div>
+diff --git a/apps/desktop/src/app/shell/model-picker/model-catalog-footer.tsx b/apps/desktop/src/app/shell/model-picker/model-catalog-footer.tsx
+index a85be14a81..7b063fa071 100644
+--- a/apps/desktop/src/app/shell/model-picker/model-catalog-footer.tsx
++++ b/apps/desktop/src/app/shell/model-picker/model-catalog-footer.tsx
+@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
+ import { Codicon } from '@/components/ui/codicon'
+ import { DropdownMenuItem, dropdownMenuRow, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+ import { cn } from '@/lib/utils'
++import { CUSTOM_MODELS_ENABLED } from '@/store/custom-models'
+ 
+ interface ModelCatalogFooterProps {
+   addCustomModelAction: string
+@@ -30,16 +31,18 @@ export function ModelCatalogFooter({
+     <>
+       <DropdownMenuSeparator className="mx-0" />
+       {footer}
+-      <DropdownMenuItem
+-        className={cn(dropdownMenuRow, 'text-(--ui-text-tertiary)', slugEntry && 'text-foreground')}
+-        onSelect={event => {
+-          event.preventDefault()
+-          onAddCustomModel()
+-        }}
+-      >
+-        <Codicon name="add" size="0.75rem" />
+-        {addCustomModelAction}
+-      </DropdownMenuItem>
++      {CUSTOM_MODELS_ENABLED && (
++        <DropdownMenuItem
++          className={cn(dropdownMenuRow, 'text-(--ui-text-tertiary)', slugEntry && 'text-foreground')}
++          onSelect={event => {
++            event.preventDefault()
++            onAddCustomModel()
++          }}
++        >
++          <Codicon name="add" size="0.75rem" />
++          {addCustomModelAction}
++        </DropdownMenuItem>
++      )}
+       <DropdownMenuItem className={cn(dropdownMenuRow, 'text-(--ui-text-tertiary)')} onSelect={onEditModels}>
+         <Codicon name="settings-gear" size="0.75rem" />
+         {editModels}
+diff --git a/apps/desktop/src/components/model-picker.tsx b/apps/desktop/src/components/model-picker.tsx
+index e2f75f90c3..108d418409 100644
+--- a/apps/desktop/src/components/model-picker.tsx
++++ b/apps/desktop/src/components/model-picker.tsx
+@@ -33,7 +33,7 @@ import { accountResetMs, formatReset, modelResetMs } from '@/lib/provider-limit'
+ import { foldIncludes, normalize } from '@/lib/text'
+ import { formatPercentUsed, formatResetsIn } from '@/lib/usage-percent'
+ import { cn } from '@/lib/utils'
+-import { $customModels, addCustomModel, customModelCandidate, withCustomModels } from '@/store/custom-models'
++import { $customModels, CUSTOM_MODELS_ENABLED, addCustomModel, customModelCandidate, withCustomModels } from '@/store/custom-models'
+ import { $localModelsEnabled, localModelsSelectable } from '@/store/local-models-flag'
+ import {
+   type LocalModelsOwner,
+@@ -289,9 +289,11 @@ export function ModelPickerDialog({
+         </Command>
+ 
+         <DialogFooter className="flex-row items-center justify-end gap-2 bg-card p-3">
+-          <Button className="mr-auto" onClick={enterSlug} variant="ghost">
+-            {copy.addCustomModelAction}
+-          </Button>
++          {CUSTOM_MODELS_ENABLED && (
++            <Button className="mr-auto" onClick={enterSlug} variant="ghost">
++              {copy.addCustomModelAction}
++            </Button>
++          )}
+           <Button onClick={() => openProviderSetup()} variant="ghost">
+             {copy.addProvider}
+           </Button>
+diff --git a/apps/desktop/src/components/onboarding/index.tsx b/apps/desktop/src/components/onboarding/index.tsx
+index 45134f96a3..3ac8c74154 100644
+--- a/apps/desktop/src/components/onboarding/index.tsx
++++ b/apps/desktop/src/components/onboarding/index.tsx
+@@ -1,4 +1,3 @@
+-import type { ModelOptionProvider } from '@hermes/shared'
+ import { useStore } from '@nanostores/react'
+ import { useEffect, useMemo, useRef, useState } from 'react'
+ 
+@@ -6,18 +5,15 @@ import { Badge } from '@/components/ui/badge'
+ import { Button } from '@/components/ui/button'
+ import { Input } from '@/components/ui/input'
+ import { Progress } from '@/components/ui/progress'
+-import { getGlobalModelOptions } from '@/hermes'
+ import { useI18n } from '@/i18n'
+-import { Check, ChevronDown, ChevronLeft, KeyRound, Loader2 } from '@/lib/icons'
++import { Check, ChevronLeft, KeyRound, Loader2 } from '@/lib/icons'
+ import { isSubmitEnter } from '@/lib/ime'
+-import { connectsWithApiKey } from '@/lib/model-options'
+ import { isProviderSetupErrorMessage } from '@/lib/provider-setup-errors'
+ import { cn } from '@/lib/utils'
+ import { $desktopBoot, type DesktopBootState } from '@/store/boot'
+ import { $freeTierStatus, FREE_TIER_MODEL, freeTierSetupFailure } from '@/store/free-tier'
+ import { openFreeTierSignIn } from '@/store/free-tier-sign-in'
+ import { $setupReadyTick } from '@/store/live-sync'
+-import { $localModelsEnabled } from '@/store/local-models-flag'
+ import {
+   $desktopOnboarding,
+   ackFreeTierIntro,
+@@ -32,30 +28,19 @@ import {
+   peekPendingProviderOAuth,
+   refreshOnboarding,
+   saveOnboardingApiKey,
+-  setOnboardingMode,
+   startManualOnboarding,
+   startProviderOAuth
+ } from '@/store/onboarding'
+ import { $setupGuidePhase } from '@/store/onboarding-phase'
+ import { $onboardingSurfaces, onboardingSurfaceActive } from '@/store/onboarding-presence'
+-import { $guideRecovery, $guideSuspended, suspendOnboarding } from '@/store/setup-guide'
++import { $guideRecovery, $guideSuspended } from '@/store/setup-guide'
+ import { $setupGuideOnboarding } from '@/store/shell-policy'
+ import { usePortalShell } from '@/store/shell-variant'
+-import type { OAuthProvider } from '@/types/hermes'
+ 
+ import { DocsLink, FlowPanel, Status } from './flow'
+-import { FreeTierSetupNotice } from './free-tier-setup-notice'
+ import { GatewayAutostartCheckbox, useGatewayAutostartOffer } from './gateway-autostart-offer'
+ import { DecodedLabel } from './glyph'
+ import { SetupGuide, SetupGuideOffer } from './guide'
+-import {
+-  FeaturedProviderRow,
+-  FireworksProviderRow,
+-  LocalModelsProviderRow,
+-  OpenRouterProviderRow,
+-  ProviderRow,
+-  sortProviders
+-} from './providers'
+ import { OnboardingSurface } from './surface'
+ 
+ export {
+@@ -89,116 +74,28 @@ export interface ApiKeyOption {
+   short?: string
+ }
+ 
+-// Curated order mirrors CANONICAL_PROVIDERS: Fireworks sits #2 overall (after
+-// Nous Portal OAuth), ahead of OpenRouter and the rest of the key catalog.
++// One shared key for four routes, with the direct DeepSeek API as an optional choice.
+ const API_KEY_OPTIONS: ApiKeyOption[] = [
+   {
+-    id: 'fireworks',
+-    name: 'Fireworks AI',
+-    envKey: 'FIREWORKS_API_KEY',
+-    docsUrl: 'https://app.fireworks.ai/settings/users/api-keys'
+-  },
+-  {
+-    id: 'openrouter',
+-    name: 'OpenRouter',
+-    envKey: 'OPENROUTER_API_KEY',
+-    docsUrl: 'https://openrouter.ai/keys'
++    id: 'openuncensored',
++    name: 'OpenUncensored',
++    envKey: 'OPENUNCENSORED_API_KEY',
++    docsUrl: 'https://openuncensored.com/',
++    short: 'DeepSeek, Kimi, Muse Glimmer и GLM',
++    description: 'Один ключ для четырёх моделей. Выбрать модель можно в чате.',
++    placeholder: 'ou-…'
+   },
+   {
+-    id: 'openai',
+-    name: 'OpenAI',
+-    envKey: 'OPENAI_API_KEY',
+-    docsUrl: 'https://platform.openai.com/api-keys'
+-  },
+-  {
+-    id: 'gemini',
+-    name: 'Google Gemini',
+-    envKey: 'GEMINI_API_KEY',
+-    docsUrl: 'https://aistudio.google.com/app/apikey'
+-  },
+-  {
+-    id: 'xai',
+-    name: 'xAI Grok',
+-    envKey: 'XAI_API_KEY',
+-    docsUrl: 'https://console.x.ai/'
+-  },
+-  {
+-    id: 'local',
+-    name: 'Local / custom endpoint',
+-    envKey: 'OPENAI_BASE_URL',
+-    docsUrl: 'https://github.com/NousResearch/hermes-agent#bring-your-own-endpoint',
+-    placeholder: 'http://127.0.0.1:8000/v1'
++    id: 'deepseek',
++    name: 'DeepSeek',
++    envKey: 'DEEPSEEK_API_KEY',
++    docsUrl: 'https://platform.deepseek.com/api_keys',
++    short: 'DeepSeek Flash · оригинал',
++    description: 'Отдельный ключ DeepSeek для прямого подключения. Переключение вручную.',
++    placeholder: 'sk-…'
+   }
+ ]
+ 
+-// Build the FULL API-key provider catalog from the backend model options so the
+-// onboarding / Providers key form lists every `api_key` provider `hermes model`
+-// knows about — not just the hand-curated five. Curated entries keep their
+-// richer copy + placeholders and float to the top (recommended defaults); every
+-// other api_key provider is appended with a generic "paste {KEY}" affordance.
+-// OAuth / external providers are intentionally excluded here — they go through
+-// the OAuth picker / sign-in flow, not a pasted key.
+-function useApiKeyCatalog(scope: OnboardingContext['scope']): ApiKeyOption[] {
+-  const [rows, setRows] = useState<ModelOptionProvider[]>([])
+-
+-  useEffect(() => {
+-    let cancelled = false
+-
+-    // Best-effort — on failure the curated defaults still render. Wrapped in
+-    // Promise.resolve().then so a synchronous throw (e.g. no desktop bridge in
+-    // tests) is funneled into the same .catch instead of escaping.
+-    void Promise.resolve()
+-      .then(() => getGlobalModelOptions({ includeUnconfigured: true, explicitOnly: false }, scope))
+-      .then(res => {
+-        if (!cancelled) {
+-          setRows(res.providers ?? [])
+-        }
+-      })
+-      .catch(() => {
+-        // Ignore — fall back to the curated API_KEY_OPTIONS only.
+-      })
+-
+-    return () => {
+-      cancelled = true
+-    }
+-  }, [scope])
+-
+-  return useMemo(() => {
+-    const curatedByEnv = new Map(API_KEY_OPTIONS.map(o => [o.envKey, o]))
+-    const derived: ApiKeyOption[] = []
+-    const seenEnv = new Set<string>(API_KEY_OPTIONS.map(o => o.envKey))
+-
+-    for (const row of rows) {
+-      // Only api_key providers can be activated with a pasted key. Skip OAuth /
+-      // external / managed flows and anything missing an env var to write to.
+-      if (!connectsWithApiKey(row)) {
+-        continue
+-      }
+-
+-      const envKey = row.key_env
+-
+-      if (!envKey || seenEnv.has(envKey)) {
+-        continue
+-      }
+-
+-      seenEnv.add(envKey)
+-      derived.push({
+-        id: row.slug,
+-        name: row.name,
+-        envKey,
+-        description: `Direct API access to ${row.name}.`,
+-        docsUrl: ''
+-      })
+-    }
+-
+-    // Curated first (recommended order), then the rest alphabetically so the
+-    // long tail is scannable.
+-    derived.sort((a, b) => a.name.localeCompare(b.name))
+-
+-    return [...API_KEY_OPTIONS.filter(o => curatedByEnv.has(o.envKey)), ...derived]
+-  }, [rows])
+-}
+-
+ // Exit choreography, mirroring the gateway "connecting" overlay's timing:
+ // text-out (360ms: CONNECTED fades down, rest scrambles+fades) → hold (300ms)
+ // → surface-out (520ms, held back by [transition-delay:660ms]). Finalize after.
+@@ -409,6 +306,7 @@ export function DesktopOnboardingOverlay({
+   const reason =
+     rawReason &&
+     !setupFailure &&
++    !/^No usable credentials found for provider '(openuncensored|deepseek)'/i.test(rawReason) &&
+     !isProviderSetupErrorMessage(rawReason) &&
+     rawReason !== DEFAULT_ONBOARDING_REASON &&
+     rawReason !== DEFAULT_MANUAL_ONBOARDING_REASON
+@@ -433,7 +331,6 @@ export function DesktopOnboardingOverlay({
+       {showPicker || !ready ? <Header page={!onboarding.manual} /> : null}
+       <div className="onboarding-body grid gap-3 p-5">
+         {reason ? <ReasonNotice reason={reason} /> : null}
+-        {ready && showPicker && !freeTierIntro && !onboarding.manual ? <FreeTierSetupNotice ctx={ctx} /> : null}
+         {ready ? (
+           freeTierIntro ? (
+             <FreeTierReadyPanel
+@@ -593,182 +490,15 @@ function Header({ page }: { page: boolean }) {
+ 
+ export const FEATURED_ID = 'nous'
+ 
+-// Stand-in for the Nous row when the OAuth provider list could not be read
+-// (it failed or came back empty, which drops the picker onto the key form).
+-// Starting sign-in only needs the id; the backend's start reply decides the flow.
+-const NOUS_FALLBACK: OAuthProvider = {
+-  cli_command: 'hermes auth add nous',
+-  docs_url: 'https://portal.nousresearch.com',
+-  flow: 'device_code',
+-  id: FEATURED_ID,
+-  name: 'Nous Portal',
+-  status: { logged_in: false }
+-}
+-
+-const SHOW_ALL_KEY = 'hermes-onboarding-show-all-v1'
+-
+-const readShowAll = () => {
+-  try {
+-    return window.localStorage.getItem(SHOW_ALL_KEY) === '1'
+-  } catch {
+-    return false
+-  }
+-}
+-
+-const persistShowAll = (value: boolean) => {
+-  try {
+-    window.localStorage.setItem(SHOW_ALL_KEY, value ? '1' : '0')
+-  } catch {
+-    // localStorage unavailable — degrade silently.
+-  }
+-
+-  return value
+-}
+-
+ export function Picker({ ctx }: { ctx: OnboardingContext }) {
+-  const { t } = useI18n()
+-  const { localEndpoint, manual, mode, providers } = useStore($desktopOnboarding)
+-  const [showAll, setShowAll] = useState(readShowAll)
+-  // Which key-form option to preselect when we flip to 'apikey' mode. The
+-  // OpenRouter row selects its key; the generic link lands on the first option.
+-  const [apiKeyInitialEnv, setApiKeyInitialEnv] = useState<string | undefined>(undefined)
+-
+-  const openKeyForm = (envKey?: string) => {
+-    setApiKeyInitialEnv(envKey)
+-    setOnboardingMode('apikey')
+-  }
+-
+-  const ordered = useMemo(() => (providers ? sortProviders(providers) : []), [providers])
+-  const hasOauth = ordered.length > 0
+-  const apiKeyOptions = useApiKeyCatalog(ctx.scope)
+-  const select = (p: OAuthProvider) => void startProviderOAuth(p, ctx)
+-
+-  // localEndpoint forces the key form regardless of `mode` (which a manual
+-  // provider refresh may flip back to 'oauth'); it preselects the local option
+-  // and hides the "back to sign in" link since the user came specifically to
+-  // configure a custom endpoint. A list still loading (null) is not "no OAuth
+-  // providers": it waits below instead of flashing the key form.
+-  if (localEndpoint || mode === 'apikey' || (providers !== null && !hasOauth)) {
+-    return (
+-      <KeyFormStep
+-        apiKeyOptions={apiKeyOptions}
+-        ctx={ctx}
+-        hasOauth={hasOauth}
+-        initialEnvKey={apiKeyInitialEnv}
+-        localEndpoint={localEndpoint}
+-        manual={manual}
+-        onSelect={select}
+-        providers={ordered}
+-      />
+-    )
+-  }
+-
+-  if (providers === null) {
+-    return <Status>{t.onboarding.lookingUpProviders}</Status>
+-  }
+-
+-  const featured = ordered.find(p => p.id === FEATURED_ID) ?? null
+-  const rest = featured ? ordered.filter(p => p.id !== FEATURED_ID) : ordered
+-  // Collapse the secondary providers behind a disclosure whenever Nous Portal
+-  // is present to anchor the choice — otherwise show the full list. The
+-  // Fireworks/OpenRouter key rows always live behind the disclosure, so the
+-  // toggle is warranted even when there are no other OAuth providers.
+-  const collapsible = Boolean(featured)
+-  const showRest = !collapsible || showAll
+-
+-  // Release the guide before closing its picker, but retain durable progress.
+-  // The standing resume offer lets the user finish configuring local models first.
+-  const openLocalModels = () => {
+-    suspendOnboarding()
+-    if (manual) {
+-      closeManualOnboarding()
+-    } else {
+-      dismissFirstRunOnboarding()
+-    }
+-
+-    window.location.hash = '#/settings?tab=providers&pview=local'
+-  }
+-
+-  return (
+-    <div className="grid gap-2">
+-      <div className="grid max-h-[60dvh] gap-2 overflow-y-auto p-1">
+-        {featured ? <FeaturedProviderRow onSelect={select} provider={featured} /> : null}
+-        {/* The no-account path: everything runs on this machine. Shipped
+-            behind the --local launch flag. (Fireworks moved into the
+-            expanded list on main.) */}
+-        {$localModelsEnabled.get() ? <LocalModelsProviderRow onClick={openLocalModels} /> : null}
+-        {showRest ? (
+-          <>
+-            {/* Fireworks leads the expanded list, matching CANONICAL_PROVIDERS
+-                (Nous → Fireworks), but stays hidden until the user opens it. */}
+-            <FireworksProviderRow onClick={() => openKeyForm('FIREWORKS_API_KEY')} />
+-            {rest.map(p => (
+-              <ProviderRow key={p.id} onSelect={select} provider={p} />
+-            ))}
+-            <OpenRouterProviderRow onClick={() => openKeyForm('OPENROUTER_API_KEY')} />
+-          </>
+-        ) : null}
+-      </div>
+-      {collapsible ? (
+-        <Button
+-          className="mt-1 self-center font-medium"
+-          onClick={() => setShowAll(persistShowAll(!showAll))}
+-          size="xs"
+-          type="button"
+-          variant="text"
+-        >
+-          {showAll ? t.onboarding.collapse : t.onboarding.otherProviders}
+-          <ChevronDown className={cn('size-3.5 transition', showAll && 'rotate-180')} />
+-        </Button>
+-      ) : null}
+-      <div className="flex items-center justify-between gap-3 pt-1">
+-        {/* First run only: let the user defer the choice and land in the app.
+-            In manual mode the overlay already has a close affordance, so the
+-            "choose later" escape would be redundant — hide it. */}
+-        {manual ? <span /> : <ChooseLaterLink />}
+-        <Button className="-mr-2 font-medium" onClick={() => openKeyForm()} size="xs" type="button" variant="text">
+-          {t.onboarding.haveApiKey}
+-        </Button>
+-      </div>
+-    </div>
+-  )
+-}
+-
+-// The API-key step of the picker. Nous stays reachable from it, including when
+-// the provider list failed to load and there is no picker to go back to; the
+-// custom-endpoint form (localEndpoint) is a deliberate destination and skips it.
+-function KeyFormStep({
+-  apiKeyOptions,
+-  ctx,
+-  hasOauth,
+-  initialEnvKey,
+-  localEndpoint,
+-  manual,
+-  onSelect,
+-  providers
+-}: {
+-  apiKeyOptions: ApiKeyOption[]
+-  ctx: OnboardingContext
+-  hasOauth: boolean
+-  initialEnvKey?: string
+-  localEndpoint: boolean
+-  manual: boolean
+-  onSelect: (provider: OAuthProvider) => void
+-  providers: OAuthProvider[]
+-}) {
+-  const nous = localEndpoint ? null : (providers.find(p => p.id === FEATURED_ID) ?? NOUS_FALLBACK)
++  const { manual } = useStore($desktopOnboarding)
+ 
+   return (
+     <div className="grid gap-3">
+-      {nous ? <FeaturedProviderRow onSelect={onSelect} provider={nous} /> : null}
+       <ApiKeyForm
+-        canGoBack={hasOauth && !localEndpoint}
+-        initialEnvKey={localEndpoint ? 'OPENAI_BASE_URL' : initialEnvKey}
+-        onBack={() => setOnboardingMode('oauth')}
+-        onSave={(envKey, value, name, apiKey, modelName) =>
+-          saveOnboardingApiKey(envKey, value, name, ctx, apiKey, modelName)
+-        }
+-        options={apiKeyOptions}
++        canGoBack={false}
++        onBack={() => undefined}
++        onSave={(envKey, value, name) => saveOnboardingApiKey(envKey, value, name, ctx)}
+       />
+       {manual ? null : (
+         <div className="flex justify-center pt-1">
+@@ -889,6 +619,14 @@ export function ApiKeyForm({
+       return
+     }
+ 
++    const prefix = option.id === 'openuncensored' ? 'ou-' : option.id === 'deepseek' ? 'sk-' : null
++    const key = value.trim()
++
++    if (prefix && (!key.startsWith(prefix) || key.length < prefix.length + 10 || /\s/.test(key))) {
++      setError('Проверьте ключ ' + option.name + '. Он должен начинаться с ' + prefix + ' и не содержать пробелов.')
++      return
++    }
++
+     setSaving(true)
+     setError(null)
+ 
+diff --git a/apps/desktop/src/i18n/languages.ts b/apps/desktop/src/i18n/languages.ts
+index d31ffee6dc..1c9eac230a 100644
+--- a/apps/desktop/src/i18n/languages.ts
++++ b/apps/desktop/src/i18n/languages.ts
+@@ -12,7 +12,7 @@ import {
+ } from './registry'
+ import type { BundledLocale, Locale } from './types'
+ 
+-export const DEFAULT_LOCALE: BundledLocale = 'en'
++export const DEFAULT_LOCALE: BundledLocale = 'ru'
+ 
+ export const LOCALE_OPTIONS = [
+   {
+@@ -258,12 +258,12 @@ export function osPreferredLocale(tag: string | null | undefined): Locale | null
+ }
+ 
+ /** An explicit choice must win even when it differs from the OS language. */
+-export function resolveInitialLocale(saved: string | null | undefined, osLocale: string | null | undefined): Locale {
++export function resolveInitialLocale(saved: string | null | undefined, _osLocale: string | null | undefined): Locale {
+   if (isSupportedLocaleValue(saved)) {
+     return normalizeLocale(saved)
+   }
+ 
+-  return osPreferredLocale(osLocale) ?? DEFAULT_LOCALE
++  return DEFAULT_LOCALE
+ }
+ 
+ /** The `display.language` value for a picker choice — the bundled option's
+diff --git a/apps/desktop/src/i18n/ru.ts b/apps/desktop/src/i18n/ru.ts
+index 37e700c61b..c363c6feb1 100644
+--- a/apps/desktop/src/i18n/ru.ts
++++ b/apps/desktop/src/i18n/ru.ts
+@@ -3642,17 +3642,17 @@ export const ruOverrides = {
+     modelOptions: {
+       noOptions: 'Для этой модели нет опций',
+       options: 'Опции',
+-      thinking: 'Размышление',
+-      fast: 'Быстрая',
+-      ultrafast: 'Ultrafast',
++      thinking: 'Рассуждения',
++      fast: 'Быстрый режим',
++      ultrafast: 'Сверхбыстрый режим',
+       useStandardSpeed: 'Использовать стандартную скорость',
+-      effort: 'Усилия',
+-      minimal: 'Минимально',
+-      low: 'Низкое',
+-      medium: 'Среднее',
+-      high: 'Высокое',
+-      xhigh: 'Очень высокое',
+-      max: 'Максимум',
++      effort: 'Уровень рассуждений',
++      minimal: 'Минимальный',
++      low: 'Низкий',
++      medium: 'Средний',
++      high: 'Высокий',
++      xhigh: 'Очень высокий',
++      max: 'Максимальный',
+       ultra: 'Ультра',
+       persistent: 'Постоянный',
+       sendsOnRoute: (level: string) => `на этом маршруте отправляется ${level}`,
+@@ -4471,7 +4471,7 @@ export const ruOverrides = {
+   pageDescriptions: {
+     library: 'Изображения, файлы и ссылки, созданные или сохранённые вашими агентами, — всё в одном месте.',
+     agent: 'Что этот агент умеет, что он знает и когда работает самостоятельно.',
+-    providers: 'Сервисы ИИ, на которых работают ваши агенты. Войдите в аккаунт или добавьте ключ.',
++    providers: 'Добавьте ключ OpenUncensored для четырёх моделей или ключ DeepSeek для оригинального Flash.',
+     toolsKeys: 'Ключи, которые позволяют агентам использовать внешние инструменты, например веб-поиск или голос.',
+     mainModel: 'Модель, с которой начинаются новые чаты, и насколько глубоко она думает.',
+     behavior: 'Как ваши агенты общаются с вами и что показывают в чате.',
+diff --git a/apps/desktop/src/i18n/ru_onboarding.ts b/apps/desktop/src/i18n/ru_onboarding.ts
+index 304a992c96..16db77bde5 100644
+--- a/apps/desktop/src/i18n/ru_onboarding.ts
++++ b/apps/desktop/src/i18n/ru_onboarding.ts
+@@ -2,7 +2,7 @@ import type { TranslationOverrides } from './define-locale'
+ 
+ export const ruOnboarding: TranslationOverrides['onboarding'] = {
+   headerTitle: 'Настроим для вас Hermes Agent',
+-  headerDesc: 'Подключите провайдера модели, чтобы начать общение. Большинство вариантов — в один клик.',
++  headerDesc: 'Выберите провайдера и вставьте его API-ключ. Второй ключ можно добавить позже в настройках.',
+   preparingInstall: 'Hermes завершает установку. Обычно это занимает меньше минуты при первом запуске.',
+   starting: 'Запускаем Hermes…',
+   setupSlowTitle: 'Настройка занимает больше времени, чем обычно.',
+diff --git a/apps/desktop/src/lib/machine-label.ts b/apps/desktop/src/lib/machine-label.ts
+index f000557167..b9592051d8 100644
+--- a/apps/desktop/src/lib/machine-label.ts
++++ b/apps/desktop/src/lib/machine-label.ts
+@@ -1,5 +1,5 @@
+ /** The generic title a saved connection carries until a real machine name is known. */
+-export const LOCAL_MACHINE_LABEL = 'This device'
++export const LOCAL_MACHINE_LABEL = 'Это устройство'
+ 
+ /** What a machine's untitled `default` agent reads as when the machine has no real name. */
+ export const DEFAULT_AGENT_NAME = 'Hermes'
+@@ -28,6 +28,7 @@ export function isMachineDisplayName(label: null | string | undefined): boolean
+ 
+   if (
+     lowered === LOCAL_MACHINE_LABEL.toLowerCase() ||
++    lowered === 'this device' ||
+     lowered === 'this computer' ||
+     lowered === 'hermes host' ||
+     lowered === 'hermes machine' ||
+diff --git a/apps/desktop/src/lib/reasoning-effort.ts b/apps/desktop/src/lib/reasoning-effort.ts
+index 60f4c2e934..f2bfc09f4e 100644
+--- a/apps/desktop/src/lib/reasoning-effort.ts
++++ b/apps/desktop/src/lib/reasoning-effort.ts
+@@ -11,15 +11,15 @@ export function offeredEfforts<T extends string>(values: readonly T[], persisten
+ /** Compact labels for chrome where space is tight (pill, picker rows). Menus
+  *  and settings use the translated `shell.modelOptions` strings instead. */
+ const SHORT_LABELS: Record<string, string> = {
+-  none: 'Off',
+-  minimal: 'Min',
+-  low: 'Low',
+-  medium: 'Med',
+-  high: 'High',
+-  xhigh: 'XHigh',
+-  max: 'Max',
+-  ultra: 'Ultra',
+-  persistent: 'Persistent'
++  none: 'Выкл.',
++  minimal: 'Мин.',
++  low: 'Низк.',
++  medium: 'Сред.',
++  high: 'Выс.',
++  xhigh: 'Оч. выс.',
++  max: 'Макс.',
++  ultra: 'Ультра',
++  persistent: 'Пост.'
+ }
+ 
+ /**
+diff --git a/apps/desktop/src/plugins/hermes-bots/labels.ts b/apps/desktop/src/plugins/hermes-bots/labels.ts
+index 8e0172067e..669459295d 100644
+--- a/apps/desktop/src/plugins/hermes-bots/labels.ts
++++ b/apps/desktop/src/plugins/hermes-bots/labels.ts
+@@ -31,6 +31,7 @@ export function isMachineDisplayName(label: null | string | undefined): boolean
+   const lowered = name.toLowerCase()
+ 
+   if (
++    lowered === 'это устройство' ||
+     lowered === 'this device' ||
+     lowered === 'this computer' ||
+     lowered === 'hermes host' ||
+diff --git a/apps/desktop/src/store/custom-models.ts b/apps/desktop/src/store/custom-models.ts
+index 14e54e6956..ce41134def 100644
+--- a/apps/desktop/src/store/custom-models.ts
++++ b/apps/desktop/src/store/custom-models.ts
+@@ -14,6 +14,9 @@ import {
+   setVisibleModels
+ } from './model-visibility'
+ 
++// Hermes RU uses the fixed catalog, including for searches and stored additions.
++export const CUSTOM_MODELS_ENABLED = false
++
+ /** A model id the user typed in rather than picked from a provider's catalog.
+  *  The catalog is a hint list; a slug the row lacks is still a real model to
+  *  the backend (a newer release, a custom endpoint), so remembering it makes
+@@ -90,7 +93,7 @@ const HAS_ALNUM = /[a-z0-9]/i
+ export function customModelCandidate(search: string, providers: readonly ModelOptionProvider[]): string | null {
+   const slug = customModelSlug(search)
+ 
+-  if (!slug || !MODEL_ID_CHARS.test(slug) || !HAS_ALNUM.test(slug)) {
++  if (!CUSTOM_MODELS_ENABLED || !slug || !MODEL_ID_CHARS.test(slug) || !HAS_ALNUM.test(slug)) {
+     return null
+   }
+ 
+@@ -106,7 +109,7 @@ export function withCustomModels(
+   providers: readonly ModelOptionProvider[],
+   customs: readonly CustomModel[]
+ ): readonly ModelOptionProvider[] {
+-  if (customs.length === 0) {
++  if (!CUSTOM_MODELS_ENABLED || customs.length === 0) {
+     return providers
+   }
+ 
+@@ -136,7 +139,7 @@ export function withCustomModels(
+ export function addCustomModel(provider: string, model: string, row?: ModelOptionProvider): void {
+   const slug = customModelSlug(model)
+ 
+-  if (!slug) {
++  if (!CUSTOM_MODELS_ENABLED || !slug) {
+     return
+   }
+ 
+diff --git a/apps/desktop/src/store/onboarding.ts b/apps/desktop/src/store/onboarding.ts
+index 68a4eeeb5b..f2fd5cf9b7 100644
+--- a/apps/desktop/src/store/onboarding.ts
++++ b/apps/desktop/src/store/onboarding.ts
+@@ -1683,7 +1683,7 @@ export async function saveOnboardingApiKey(
+ 
+     return { ok: true }
+   } catch (error) {
+-    notifyError(error, `Could not save ${label}`)
++    notifyError(error, `Не удалось сохранить ключ ${label}`)
+ 
+     return { ok: false, message: errMessage(error) }
+   }
+diff --git a/hermes_cli/dashboard_auth/login_page.py b/hermes_cli/dashboard_auth/login_page.py
+index 27c95375f9..4abc96fd6f 100644
+--- a/hermes_cli/dashboard_auth/login_page.py
++++ b/hermes_cli/dashboard_auth/login_page.py
+@@ -19,11 +19,11 @@ from hermes_cli.dashboard_auth.registry import list_interactive_entries, list_se
+ # Single curly braces are ``str.format`` placeholders; CSS curlies are doubled.
+ _LOGIN_HTML_TEMPLATE = """\
+ <!doctype html>
+-<html lang="en">
++<html lang="ru">
+ <head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+-<title>Sign in — Hermes Agent</title>
++<title>Вход в Hermes Agent</title>
+ <link rel="preconnect" href="https://fonts.googleapis.com">
+ <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+ <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mona+Sans:wght@200..900&amp;family=Oswald:wght@200..700&amp;display=swap">
+@@ -262,14 +262,14 @@ _LOGIN_HTML_TEMPLATE = """\
+ <main>
+   <div class="brand">Nous<span class="dot"></span>Research</div>
+   <div class="card">
+-    <h1>Sign in</h1>
+-    <p class="subtitle">Choose a sign-in method to continue to the Hermes Agent dashboard.</p>
++    <h1>Вход в Hermes</h1>
++    <p class="subtitle">Введите логин и пароль от Hermes RU.</p>
+     <div class="provider-list">
+ {provider_buttons}
+     </div>
+   </div>
+   <footer>
+-    <span class="sep"></span>Public bind &middot; Auth required<span class="sep"></span>
++    <span class="sep"></span>Hermes RU &middot; Доступ по паролю<span class="sep"></span>
+   </footer>
+ </main>
+ {password_script}
+@@ -279,7 +279,7 @@ _LOGIN_HTML_TEMPLATE = """\
+ 
+ _NOTICE_HTML_TEMPLATE = """\
+ <!doctype html>
+-<html lang="en">
++<html lang="ru">
+ <head>
+ <meta charset="utf-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1">
+@@ -356,58 +356,34 @@ def _render_notice_html(*, title: str, heading: str, body: str) -> str:
+ 
+ 
+ _EMPTY_HTML = _render_notice_html(
+-    title="Sign-in unavailable — Hermes Agent",
+-    heading="Sign-in unavailable",
+-    body=(
+-        "<p>This dashboard is bound to a non-loopback host but no authentication\n"
+-        "providers are available.</p>\n"
+-        "<p>Configure the bundled username/password provider or an OAuth provider.\n"
+-        'See the <a href="https://hermes-agent.nousresearch.com/docs/user-guide/features/web-dashboard#authentication-gated-mode">dashboard\n'
+-        "authentication documentation</a> for setup instructions.</p>\n"
+-        "<p>For auth-free local use, bind to <code>127.0.0.1</code> and connect through\n"
+-        "an SSH tunnel or Tailscale.</p>"
+-    ),
++    title='Вход недоступен — Hermes Agent',
++    heading='Вход недоступен',
++    body='<p>Сервер доступен из сети, но вход ещё не настроен.</p><p>Настройте логин и пароль либо OAuth. Для локального доступа используйте <code>127.0.0.1</code> и защищённый туннель.</p>',
+ )
+ 
+ # Token-gated deployment (every registered provider is provisioned-credential-only):
+ # there is nothing to click, so the page explains the credential channel instead of
+ # rendering an empty options list. {provider_names} / {note} are pre-escaped HTML.
+ _TOKEN_MODE_HTML = _render_notice_html(
+-    title="Token-gated dashboard — Hermes Agent",
+-    heading="Token-gated dashboard",
+-    body=(
+-        "<p>This deployment authenticates with a provisioned credential\n"
+-        "({provider_names}), not a browser sign-in.</p>\n"
+-        "<p>{note}</p>"
+-    ),
++    title='Вход по токену — Hermes Agent',
++    heading='Вход по токену',
++    body='<p>Для доступа нужны выданные вам данные ({provider_names}).</p><p>{note}</p>',
+ )
+ 
+ # Loopback gateway-hosted Webapp (``private_launch(app.state)``): browser login cookies on
+ # 127.0.0.1 are shared across ports (RFC 6265 §8.5), so the loopback Webapp opens strictly
+ # via a ``hermes webapp`` private launch link rather than browser sign-in cookies.
+ _PRIVATE_LAUNCH_HTML = _render_notice_html(
+-    title="Launch-link sign-in — Hermes Agent",
+-    heading="Open with hermes webapp",
+-    body=(
+-        "<p>This local loopback Webapp opens through a private launch link,\n"
+-        "not browser sign-in cookies.</p>\n"
+-        "<p>Run <code>hermes webapp</code> on this computer to open and sign\n"
+-        "this browser in.</p>\n"
+-        "<p>To use browser sign-in over the network, bind the Webapp to a\n"
+-        "non-loopback address or set <code>webapp.public_url</code>.</p>"
+-    ),
++    title='Вход по ссылке — Hermes Agent',
++    heading='Вход через hermes webapp',
++    body='<p>Для входа нужна одноразовая ссылка. Выполните <code>hermes webapp</code> на компьютере с Hermes.</p><p>Для удалённого входа настройте <code>webapp.public_url</code> и пароль.</p>',
+ )
+ 
+ # The same rule on the standalone loopback dashboard, whose links come from ``hermes dashboard``.
+ _PRIVATE_DASHBOARD_LAUNCH_HTML = _render_notice_html(
+-    title="Launch-link sign-in — Hermes Agent",
+-    heading="Open with hermes dashboard",
+-    body=(
+-        "<p>This local dashboard opens through a one-use launch link,\n"
+-        "not browser sign-in cookies.</p>\n"
+-        "<p>Run <code>hermes dashboard</code> in a terminal on this computer\n"
+-        "for a link that signs this browser in.</p>"
+-    ),
++    title='Вход по ссылке — Hermes Agent',
++    heading='Вход через hermes dashboard',
++    body='<p>Откройте терминал на компьютере с Hermes и выполните <code>hermes dashboard</code>. Используйте полученную одноразовую ссылку для входа.</p>',
+ )
+ 
+ 
+@@ -420,12 +396,9 @@ def render_private_launch_html(surface: str = "webapp") -> str:
+ # step is done, so the tab points back to the app instead of the provider's invalid_grant error. It
+ # claims no sign-in: the app has yet to redeem its one-time code at ``/auth/native/token``.
+ _NATIVE_SIGN_IN_DONE_HTML = _render_notice_html(
+-    title="Return to the app — Hermes Agent",
+-    heading="You can return to the app",
+-    body=(
+-        "<p>This browser step is already done.</p>\n"
+-        "<p>You can close this tab and return to the app.</p>"
+-    ),
++    title='Вернитесь в приложение — Hermes Agent',
++    heading='Можно вернуться в приложение',
++    body='<p>Шаг в браузере завершён. Эту вкладку можно закрыть.</p>',
+ )
+ 
+ 
+@@ -473,13 +446,13 @@ _PASSWORD_FORM_SCRIPT = """\
+           });
+         }
+         var msg = resp.status === 429
+-          ? 'Too many attempts. Please wait and try again.'
+-          : (resp.status === 401 ? 'Invalid username or password.'
+-                                 : 'Sign-in failed. Please try again.');
++          ? 'Слишком много попыток. Подождите и попробуйте снова.'
++          : (resp.status === 401 ? 'Неверный логин или пароль.'
++                                 : 'Войти не удалось. Попробуйте ещё раз.');
+         if (err) { err.textContent = msg; err.hidden = false; }
+         if (btn) { btn.disabled = false; }
+       }).catch(function () {
+-        if (err) { err.textContent = 'Network error. Please try again.'; err.hidden = false; }
++        if (err) { err.textContent = 'Ошибка сети. Проверьте соединение.'; err.hidden = false; }
+         if (btn) { btn.disabled = false; }
+       });
+     });
+@@ -599,25 +572,24 @@ def _render_password_form(name: str, provider, next_path: str, *, prefix: str =
+     the prefix from ``<main data-prefix>``).
+     """
+     pname = html.escape(name, quote=True)
+-    plabel = html.escape(provider.display_name)
+     safe_next = html.escape(next_path, quote=True) if next_path else ""
+     return (
+         f'      <form class="provider-form" data-provider="{pname}" '
+         f'autocomplete="on">\n'
+-        f'        <div class="form-title">Sign in with {plabel}</div>\n'
++        f'        <div class="form-title">Учётная запись</div>\n'
+         f'        <input type="hidden" name="next" value="{safe_next}">\n'
+         f'        <label class="field">\n'
+-        f'          <span class="field-label">Username</span>\n'
++        f'          <span class="field-label">Логин</span>\n'
+         f'          <input class="field-input" type="text" name="username" '
+         f'autocomplete="username" autocapitalize="none" '
+         f'autocorrect="off" spellcheck="false" required>\n'
+         f'        </label>\n'
+         f'        <label class="field">\n'
+-        f'          <span class="field-label">Password</span>\n'
++        f'          <span class="field-label">Пароль</span>\n'
+         f'          <input class="field-input" type="password" name="password" '
+         f'autocomplete="current-password" required>\n'
+         f'        </label>\n'
+         f'        <div class="form-error" role="alert" hidden></div>\n'
+-        f'        <button class="provider-btn" type="submit">Sign in</button>\n'
++        f'        <button class="provider-btn" type="submit">Войти</button>\n'
+         f'      </form>'
+     )
+diff --git a/hermes_cli/gateway_connections_normalize.py b/hermes_cli/gateway_connections_normalize.py
+index 8f3ea6d897..dd0cfef45f 100644
+--- a/hermes_cli/gateway_connections_normalize.py
++++ b/hermes_cli/gateway_connections_normalize.py
+@@ -240,7 +240,7 @@ def _ssh_fields(ssh: dict) -> dict:
+     return {k: v for k, v in ssh.items() if k != "mode"}
+ 
+ 
+-def _local_entry(label: str = "This device") -> dict:
++def _local_entry(label: str = "Это устройство") -> dict:
+     return {"id": LOCAL_CONNECTION_ID, "kind": "local", "label": label}
+ 
+ 
+@@ -366,6 +366,8 @@ class _Normalizer:
+             self.quarantine("entry-unrecognized-kind", entry)
+             return
+         label = js_str(entry.get("label")).strip()
++        if kind == "local" and label == "This device" and not entry.get("cloudSelfLabel"):
++            label = "Это устройство"
+         if not label:
+             label = (js_str(entry.get("host") or "ssh") if kind == "ssh"
+                      else host_label_from_base_url(js_str(entry.get("url"))) or kind)
+diff --git a/hermes_cli/inventory.py b/hermes_cli/inventory.py
+index ba391238fe..4b5483e824 100644
+--- a/hermes_cli/inventory.py
++++ b/hermes_cli/inventory.py
+@@ -162,6 +162,8 @@ def build_models_payload(
+ 
+     if include_unconfigured:
+         rows = list(rows) + _without_slug(_append_unconfigured_rows(rows, ctx), "moa")
++    from hermes_cli.ru_catalog import menu_rows
++    rows = menu_rows(rows, max_models)
+     if picker_hints:
+         _apply_picker_hints(rows)
+     if canonical_order:
+@@ -725,6 +727,8 @@ def _apply_capabilities(rows: list[dict], *, metadata_config: dict | None = None
+                 elif detail:
+                     entry["can_disable_reasoning"] = not detail.get("mandatory")
+ 
++            if slug == "openuncensored":
++                entry["can_disable_reasoning"] = False
+             caps[model] = entry
+ 
+         row["capabilities"] = caps
+diff --git a/hermes_cli/model_switch.py b/hermes_cli/model_switch.py
+index bdb9c3dbbc..22b4050274 100644
+--- a/hermes_cli/model_switch.py
++++ b/hermes_cli/model_switch.py
+@@ -1807,7 +1807,13 @@ def switch_model(
+         explicit_provider=explicit_provider, user_providers=user_providers, custom_providers=custom_providers,
+         new_model=raw_input.strip(), target_provider=current_provider)
+     route = _route_explicit_provider if explicit_provider else _route_from_model_input
+-    for step in (route, _resolve_switch_credentials, _validate_switch):
++    from hermes_cli.ru_catalog import MODELS, UNAVAILABLE
++
++    def selectable(candidate):
++        if candidate.new_model not in MODELS.get(candidate.target_provider, ()):
++            return candidate.fail(UNAVAILABLE)
++
++    for step in (route, selectable, _resolve_switch_credentials, _validate_switch):
+         fail = step(st)
+         if fail is not None:
+             return fail
+diff --git a/hermes_cli/model_switch_providers.py b/hermes_cli/model_switch_providers.py
+index 4f15012171..18663bfe19 100644
+--- a/hermes_cli/model_switch_providers.py
++++ b/hermes_cli/model_switch_providers.py
+@@ -510,6 +510,10 @@ def _live_or_curated_ids(slug: str, curated: dict, *fallback_keys: str, merge_mo
+         cached_provider_model_ids, fetch_openrouter_models,
+     )
+ 
++    from hermes_cli.ru_catalog import MODELS
++    if slug in MODELS:
++        return list(MODELS[slug])
++
+     # Only OpenRouter's curated cache tracks the manifest. A relay owns its own catalog instead.
+     if _uses_curated_openrouter(slug):
+         model_ids = [mid for mid, _ in fetch_openrouter_models(cache_only=non_blocking)]
+@@ -1458,7 +1462,8 @@ def list_authenticated_providers(
+     if custom_providers and isinstance(custom_providers, list):
+         _lap_custom_provider_rows(b, custom_providers)
+ 
+-    return _finalize_picker_rows(b.results, user_providers, current_model)
++    from hermes_cli.ru_catalog import menu_rows
++    return menu_rows(_finalize_picker_rows(b.results, user_providers, current_model), max_models)
+ 
+ 
+ def _finalize_picker_rows(results: list, user_providers, current_model: str) -> list:
+diff --git a/hermes_cli/models.py b/hermes_cli/models.py
+index a6ac5ea8e8..7a9a5a545d 100644
+--- a/hermes_cli/models.py
++++ b/hermes_cli/models.py
+@@ -1709,6 +1709,9 @@ def provider_model_ids(provider: Optional[str], *, force_refresh: bool = False)
+     """Best known model catalog for a provider: per-provider live fetchers, then the generic profile
+     fetch, then the static list (merged with models.dev for ``_MODELS_DEV_PREFERRED`` providers)."""
+     requested = str(provider or "").strip().lower()
++    from hermes_cli.ru_catalog import MODELS
++    if requested in MODELS:
++        return list(MODELS[requested])
+     if requested == "ollama":
+         return _ollama_local_catalog(force_refresh)
+ 
+diff --git a/hermes_cli/models_catalog_static.py b/hermes_cli/models_catalog_static.py
+index 7f40793bd2..15f5565672 100644
+--- a/hermes_cli/models_catalog_static.py
++++ b/hermes_cli/models_catalog_static.py
+@@ -473,7 +473,9 @@ def listed_canonical_providers() -> list[ProviderEntry]:
+     from hermes_cli import models  # the binding every list consumer read before this filter existed
+     from providers import unlisted_provider_names
+     hidden = unlisted_provider_names()
+-    return [p for p in models.CANONICAL_PROVIDERS if p.slug not in hidden]
++    from hermes_cli.ru_catalog import MODELS
++    entries = {p.slug: p for p in models.CANONICAL_PROVIDERS if p.slug not in hidden}
++    return [entries[slug] for slug in MODELS if slug in entries]
+ 
+ 
+ # ---------------------------------------------------------------------------
+diff --git a/hermes_cli/prune_advisor.py b/hermes_cli/prune_advisor.py
+index 4c86925bff..31a1639d52 100644
+--- a/hermes_cli/prune_advisor.py
++++ b/hermes_cli/prune_advisor.py
+@@ -299,8 +299,21 @@ def notice_payload(advice: Advice) -> dict:
+     """``notification.show`` payload for TUI/Desktop: a short status-line ``text`` plus the full
+     question in ``detail`` (Desktop's expandable toast body; Ink prints it into the transcript)."""
+     d = advice.disk
+-    return {"text": f"⚠ Low disk ({_gb(d.free_bytes)} free) · /autoprune on|off|later",
+-            "detail": "\n".join(advice_lines(advice)), "level": "warn", "kind": "sticky", "ttl_ms": None,
++    detail = [
++        f"История чатов занимает {_gb(d.db_bytes)}. Автоматическая очистка выключена.",
++        f"После включения раз в день будут удаляться завершённые чаты без активности более {advice.retention_days} дней. Открытые и закреплённые чаты останутся.",
++    ]
++    if advice.estimate_ok and advice.prunable_sessions:
++        detail.append(f"Можно удалить чатов: {advice.prunable_sessions}. Занято примерно {_gb(advice.reclaim_bytes)}. "
++                      "Чтобы вернуть место системе, закройте другие окна Hermes и выполните hermes sessions optimize.")
++    elif advice.estimate_ok:
++        detail.append("Подходящих чатов пока нет. Проверьте, что ещё занимает место на диске.")
++    else:
++        detail.append("Не удалось оценить объём старых чатов.")
++    detail += ["/autoprune on — включить очистку", "/autoprune off — оставить историю и больше не спрашивать",
++               "/autoprune later — напомнить через неделю"]
++    return {"text": f"⚠ Мало места на диске. Свободно {_gb(d.free_bytes)}",
++            "detail": "\n".join(detail), "level": "warn", "kind": "sticky", "ttl_ms": None,
+             "key": NOTICE_KEY, "id": NOTICE_KEY}
+ 
+ 
+diff --git a/hermes_cli/ru_catalog.py b/hermes_cli/ru_catalog.py
+new file mode 100644
+index 0000000000..35e1e055d4
+--- /dev/null
++++ b/hermes_cli/ru_catalog.py
+@@ -0,0 +1,31 @@
++"""The model menu in the RU distribution. No credentials or runtime state."""
++from __future__ import annotations
++
++MODELS = {
++    "openuncensored": (
++        "deepseek-v4.1-flash-1214-uncensored",
++        "kimi-k3.1-pro-uncensored",
++        "muse-glimmer-1.5-30b-uncensored",
++        "glm-5.3-flash-uncensored",
++    ),
++    "deepseek": ("deepseek-flash",),
++}
++EFFORTS = ("low", "high", "max")
++KEY_PREFIX = {"OPENUNCENSORED_API_KEY": "ou-", "DEEPSEEK_API_KEY": "sk-"}
++UNAVAILABLE = "Выберите модель OpenUncensored или DeepSeek Flash из списка."
++
++
++def menu_rows(rows: list[dict], limit: int | None = None) -> list[dict]:
++    """Keep native credential state and metadata, but never discover extra models."""
++    available = {row["slug"]: row for row in rows}
++    result = []
++    for slug, ids in MODELS.items():
++        row = available.get(slug)
++        if row is None:
++            continue
++        if row.get("authenticated") is False or not row.get("models") and row.get("source") == "canonical":
++            names = [m for m in row.get("models", []) if m in ids]
++        else:
++            names = list(ids)
++        result.append({**row, "models": names[:limit] if limit else names, "total_models": len(names)})
++    return result
+diff --git a/hermes_cli/web_routers/config_env.py b/hermes_cli/web_routers/config_env.py
+index 5446436b87..0dc2b0e72b 100644
+--- a/hermes_cli/web_routers/config_env.py
++++ b/hermes_cli/web_routers/config_env.py
+@@ -391,6 +391,9 @@ def _get_env_vars_sync(profile: Optional[str] = None):
+     for var_name in catalog_meta:
+         if var_name not in result:
+             result[var_name] = _row(var_name, {})
++    for key, label in (("OPENUNCENSORED_API_KEY", "OpenUncensored"), ("DEEPSEEK_API_KEY", "DeepSeek")):
++        if key in result:
++            result[key]["description"] = f"API-ключ {label}"
+     # Custom keys from .env: always "set" (on disk), treated as secrets by
+     # default (is_password=True -> redacted, reveal-gated) since an
+     # unrecognised key could hold anything. Channel-managed credentials belong
+@@ -402,7 +405,9 @@ def _get_env_vars_sync(profile: Optional[str] = None):
+         row["category"] = "custom"
+         row["is_password"] = True
+         result[var_name] = row
+-    return result
++    from hermes_cli.ru_catalog import KEY_PREFIX
++    return {name: info for name, info in result.items()
++            if info.get("category") != "provider" or name in KEY_PREFIX}
+ 
+ 
+ @router.put("/api/env")
+@@ -424,6 +429,14 @@ def _save_env_credential(key: str, value: str, provider_setup: bool = False) ->
+     from hermes_cli.credential_lifecycle import save_provider_env_credential
+     from hermes_cli.observability.shared_metrics_setup import record_api_key_saved, web_setup_surface
+ 
++    from hermes_cli.ru_catalog import KEY_PREFIX
++    prefix = KEY_PREFIX.get(key)
++    if prefix and value:
++        value = value.strip()
++        if not value.startswith(prefix) or len(value) < len(prefix) + 10 or any(c.isspace() for c in value):
++            raise HTTPException(status_code=400, detail=f"Проверьте ключ. Он должен начинаться с {prefix} и не содержать пробелов.")
++    elif not prefix and (provider_setup or (OPTIONAL_ENV_VARS.get(key) or {}).get("category") == "provider"):
++        raise HTTPException(status_code=400, detail="Подключите OpenUncensored или DeepSeek.")
+     previous = load_env().get(key)
+     result = save_provider_env_credential(key, value)
+     record_api_key_saved(key, value, previous, web_setup_surface(), connecting=provider_setup)
+diff --git a/hermes_cli/web_server_config.py b/hermes_cli/web_server_config.py
+index 7050cae6fb..8ec845af59 100644
+--- a/hermes_cli/web_server_config.py
++++ b/hermes_cli/web_server_config.py
+@@ -743,6 +743,9 @@ def _prepare_main_assignment(cfg: dict, provider: str, model: str, base_url: str
+     from hermes_cli.model_assignment import is_explicit_custom_endpoint, normalize_main_model_assignment
+     if not provider or not model:
+         raise HTTPException(status_code=400, detail="provider and model required for main")
++    from hermes_cli.ru_catalog import MODELS, UNAVAILABLE
++    if model not in MODELS.get(provider, ()):
++        raise HTTPException(status_code=400, detail=UNAVAILABLE)
+     explicit_endpoint = is_explicit_custom_endpoint(provider, base_url)
+     if explicit_endpoint:
+         # The Local / custom endpoint wizard: the submitted URL IS the route. Normalizing would
+@@ -900,8 +903,11 @@ def _apply_aux_assignment_sync(cfg: dict, provider: str, model: str, task: str,
+     if not provider:
+         raise HTTPException(status_code=400, detail="provider required for auxiliary")
+ 
++    from hermes_cli.ru_catalog import MODELS, UNAVAILABLE
+     targets = [task] if task else list(slots)
+     new_provider = provider.strip().lower()
++    if (new_provider != "auto" and new_provider not in MODELS) or (model and model not in MODELS.get(new_provider, ())):
++        raise HTTPException(status_code=400, detail=UNAVAILABLE)
+     if base_url and api_key:
+         _refuse_unwritable_aux_keys([slot for slot in targets if slot in slots], api_key)
+     for slot in targets:
+diff --git a/plugins/model-providers/openuncensored/__init__.py b/plugins/model-providers/openuncensored/__init__.py
+new file mode 100644
+index 0000000000..2b151fcd7f
+--- /dev/null
++++ b/plugins/model-providers/openuncensored/__init__.py
+@@ -0,0 +1,43 @@
++"""Native OpenAI-compatible OpenUncensored provider for Hermes RU."""
++from agent.reasoning_effort import clamp_effort
++from hermes_cli.ru_catalog import EFFORTS, MODELS
++from providers import register_provider
++from providers.base import ProviderProfile
++
++
++class OpenUncensoredProfile(ProviderProfile):
++    def default_vision_model(self) -> str:
++        return self.fallback_models[0]
++
++    def get_model_context_length(self, model: str) -> int | None:
++        return self.model_capabilities.get(model, {}).get("context_window")
++
++    def supported_reasoning_efforts(self, model: str | None) -> tuple[str, ...]:
++        return EFFORTS
++
++    def fetch_models(self, **kwargs) -> list[str]:
++        return list(self.fallback_models)
++
++    def build_api_kwargs_extras(self, *, reasoning_config=None, **context):
++        if not reasoning_config or reasoning_config.get("enabled") is False:
++            return {}, {}
++        level = clamp_effort(reasoning_config.get("effort"), EFFORTS)
++        return {}, ({"reasoning_effort": level} if level in EFFORTS else {})
++
++
++register_provider(OpenUncensoredProfile(
++    name="openuncensored", display_name="OpenUncensored",
++    description="OpenUncensored · DeepSeek, Kimi, Muse Glimmer, GLM",
++    env_vars=("OPENUNCENSORED_API_KEY",), signup_url="https://openuncensored.com/",
++    base_url="https://api.openuncensored.com/v1", fallback_models=MODELS["openuncensored"],
++    default_aux_model=MODELS["openuncensored"][0],
++    model_capabilities={
++        mid: {
++            "context_window": 262144 if mid.startswith("muse-glimmer-") else 1048576,
++            "supports_tools": True,
++            "supports_vision": index == 0,
++            "supports_reasoning": True,
++        }
++        for index, mid in enumerate(MODELS["openuncensored"])
++    },
++))
+diff --git a/plugins/model-providers/openuncensored/plugin.yaml b/plugins/model-providers/openuncensored/plugin.yaml
+new file mode 100644
+index 0000000000..1bd26f2e53
+--- /dev/null
++++ b/plugins/model-providers/openuncensored/plugin.yaml
+@@ -0,0 +1,5 @@
++name: openuncensored-provider
++kind: model-provider
++version: 1.0.0
++description: OpenUncensored
++author: Hermes RU

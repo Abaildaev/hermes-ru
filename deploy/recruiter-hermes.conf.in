@@ -1,0 +1,74 @@
+# A cookie jar is shared by every HTTPS port of a host.
+# Pass only the Webapp cookies bound to this Hermes home.
+map $http_cookie $ru_session_at {
+    default "";
+    "~(?:^|; *)((?:__Host-|__Secure-)?hermes_session_at_@GATEWAY@=[^;]+)" "$1; ";
+}
+map $http_cookie $ru_session_rt {
+    default "";
+    "~(?:^|; *)((?:__Host-|__Secure-)?hermes_session_rt_@GATEWAY@=[^;]+)" "$1; ";
+}
+map $http_cookie $ru_session_provider {
+    default "";
+    "~(?:^|; *)((?:__Host-|__Secure-)?hermes_session_provider_@GATEWAY@=[^;]+)" "$1; ";
+}
+map $http_cookie $ru_session_pkce {
+    default "";
+    "~(?:^|; *)((?:__Host-|__Secure-)?hermes_session_pkce_@GATEWAY@=[^;]+)" "$1; ";
+}
+map $http_cookie $ru_sso_attempt {
+    default "";
+    "~(?:^|; *)((?:__Host-|__Secure-)?hermes_sso_attempt_@GATEWAY@=[^;]+)" "$1; ";
+}
+map $http_cookie $ru_webapp_signin {
+    default "";
+    "~(?:^|; *)((?:__Host-|__Secure-)?hermes_webapp_signin_@GATEWAY@=[^;]+)" "$1; ";
+}
+map $http_upgrade $ru_upgrade {
+    default upgrade;
+    ''      close;
+}
+map $uri $ru_login_ip {
+    default "";
+    /auth/password-login $binary_remote_addr;
+}
+limit_req_zone $ru_login_ip zone=hermesru_login:1m rate=5r/m;
+server {
+    listen @IP@:8443 ssl http2;
+    server_name @IP@;
+    ssl_certificate @CERT@/fullchain.pem;
+    ssl_certificate_key @CERT@/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    server_tokens off;
+    access_log off;
+    if ($http_host != "@IP@:8443") { return 404; }
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 960;
+    gzip_comp_level 4;
+    gzip_types text/css application/javascript text/javascript application/wasm image/svg+xml;
+    client_max_body_size 32m;
+    limit_req zone=hermesru_login burst=6 nodelay;
+    limit_req_status 429;
+    add_header X-Frame-Options SAMEORIGIN always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+    location / {
+        proxy_pass http://127.0.0.1:9120;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Connection $ru_upgrade;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Port 8443;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header Cookie "${ru_session_at}${ru_session_rt}${ru_session_provider}${ru_session_pkce}${ru_sso_attempt}${ru_webapp_signin}";
+        proxy_set_header Forwarded "";
+        proxy_set_header X-Forwarded-Prefix "";
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_buffering off;
+    }
+}
