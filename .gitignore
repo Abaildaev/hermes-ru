@@ -1,0 +1,12 @@
+.env*
+*.key
+*.db*
+*.sqlite*
+*.log
+.venv/
+.runtime/
+.state/
+*.pem
+.DS_Store
+__pycache__/
+*.py[cod]

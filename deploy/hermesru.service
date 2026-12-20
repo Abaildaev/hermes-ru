@@ -1,0 +1,34 @@
+[Unit]
+Description=Hermes RU private web
+After=network-online.target hermesru-core.service
+Wants=hermesru-core.service
+
+[Service]
+User=hermesru
+Group=www-data
+SupplementaryGroups=hermesru-core
+WorkingDirectory=/opt/hermes-ru
+EnvironmentFile=/etc/hermesru.origin
+ExecStart=/opt/hermes-ru/runtime/env/bin/python -Bs /opt/hermes-ru/panel.py
+RuntimeDirectory=hermesru
+RuntimeDirectoryMode=0750
+StateDirectory=hermesru
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+MemoryMax=250M
+Restart=on-failure
+RestartSec=4
+UMask=0007
+
+[Install]
+WantedBy=multi-user.target
