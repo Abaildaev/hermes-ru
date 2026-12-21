@@ -18,20 +18,19 @@ here="$(cd "$(dirname "$0")" && pwd -P)"
 crm="$HOME/ai-recruiter"
 source_dir="$HERMES_HOME/hermes-agent"
 unit="$HOME/.config/systemd/user/hermes-gateway.service"
-pin=9700b869ad6114255048da21ac1228a92fa71e29
-python3 - "$ip" "$action" <<'PY'
+pin=897da8232b5664ec972c72b312d1d6756d4ccd21
+python3 - "$ip" <<'PY'
 from ipaddress import IPv4Address
 from socket import socket
 import sys
-ip = IPv4Address(sys.argv[1])
-if ip.is_loopback or ip.is_multicast or ip.is_unspecified or ip.is_link_local or ip.is_reserved:
-    raise SystemExit('Укажите IPv4 сетевого интерфейса этого сервера.')
-with socket() as address:
-    address.bind((str(ip),0))
-if sys.argv[2] == 'prepare':
-    for port in (8770,9120):
-        with socket() as probe:
-            probe.bind(('127.0.0.1',port))
+try:
+    ip = IPv4Address(sys.argv[1])
+    if ip.is_loopback or ip.is_multicast or ip.is_unspecified or ip.is_link_local or ip.is_reserved:
+        raise ValueError()
+    with socket() as address:
+        address.bind((str(ip),0))
+except (ValueError,OSError):
+    raise SystemExit('Укажите IPv4 сетевого интерфейса этого сервера.') from None
 PY
 cd "$HOME"
 systemctl --user show --property=Version >/dev/null
@@ -50,6 +49,15 @@ if [[ "$action" = prepare ]]; then
     for name in hermes-gateway ai-seller;do
         [[ "$(systemctl --user show "$name.service" -p LoadState --value)" = not-found ]] || fail "Найдена служба $name."
     done
+    python3 - <<'PY'
+from socket import socket
+for port in (8770, 9120):
+    try:
+        with socket() as probe:
+            probe.bind(('127.0.0.1', port))
+    except OSError:
+        raise SystemExit(f'Порт {port} занят или недоступен. Проверьте действующую службу перед установкой.') from None
+PY
     export GIT_TERMINAL_PROMPT=0
     git -c credential.helper= -c transfer.fsckObjects=true clone --no-tags --single-branch --branch hermes-install \
         https://github.com/Abaildaev/ai-recruiter.git "$crm"
