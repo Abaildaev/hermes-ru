@@ -47,12 +47,12 @@ asapp git -C "$R" checkout --detach "$RU_COMMIT"
 test "$(asapp git -C "$R" rev-parse HEAD)" = "$RU_COMMIT"
 asapp git -C "$R" diff --exit-code HEAD
 asapp bash "$PAIR" prepare "$IP"
-test "$(asapp git -C "$H/ai-recruiter" rev-parse HEAD)" = e913a915bef9c250f4d31c33c57e08076254dfb9
+test "$(asapp git -C "$H/ai-recruiter" rev-parse HEAD)" = cfee1c3e9808ac30b1e0c1121cfe48068d9afc57
 asapp hermes --version
 asapp hermes pm doctor
 ```
 
-Дождитесь загрузки окружения, сборки Webapp и проверки базовых компонентов. Необязательные локальные модели и ускорители GPU для облачных моделей не нужны. В скрипте закреплены исходный [Hermes Agent 1.0.8](https://github.com/NousResearch/hermes-agent/tree/a6a705983d77be85fa50121eb5f7768f4f6c321d) и [CRM](https://github.com/Abaildaev/ai-recruiter/tree/e913a915bef9c250f4d31c33c57e08076254dfb9). Установка создаёт штатный профиль агента и подключает навык `ai-seller`. CRM слушает 127.0.0.1:8770. Второй прокси и вторая CRM не нужны.
+Дождитесь загрузки окружения, сборки Webapp и проверки базовых компонентов. Необязательные локальные модели и ускорители GPU для облачных моделей не нужны. В скрипте закреплены исходный [Hermes Agent 1.0.8](https://github.com/NousResearch/hermes-agent/tree/a6a705983d77be85fa50121eb5f7768f4f6c321d) и [CRM](https://github.com/Abaildaev/ai-recruiter/tree/cfee1c3e9808ac30b1e0c1121cfe48068d9afc57). Установка создаёт штатный профиль агента и подключает навык `ai-seller`. CRM слушает 127.0.0.1:8770. Второй прокси и вторая CRM не нужны.
 
 ## 3. Два пароля
 
