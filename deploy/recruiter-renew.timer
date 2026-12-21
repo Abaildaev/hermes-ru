@@ -1,0 +1,8 @@
+[Unit]
+Description=Check the recruitment site certificate four times daily
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:10:00
+RandomizedDelaySec=1200
+Persistent=true
+[Install]
+WantedBy=timers.target
