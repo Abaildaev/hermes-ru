@@ -1472,3 +1472,239 @@ index 0000000000..1bd26f2e53
 +version: 1.0.0
 +description: OpenUncensored
 +author: Hermes RU
+diff --git a/apps/desktop/src/app/chat/chat-spend.tsx b/apps/desktop/src/app/chat/chat-spend.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..e80930cde5788aa4f6bbbb26a821ae552eeb2db4
+--- /dev/null
++++ b/apps/desktop/src/app/chat/chat-spend.tsx
+@@ -0,0 +1,38 @@
++import { chatSpend } from '@/lib/chat-spend'
++import { useStoreSelector } from '@/lib/use-session-slice'
++import { $sessionStates } from '@/store/session-states'
++
++import { useChatOwner } from './use-chat-owner'
++
++interface ChatSpendProps {
++  runtimeId: null | string
++  sessionId: string
++}
++
++export function ChatSpend({ runtimeId, sessionId }: ChatSpendProps) {
++  const { row } = useChatOwner(sessionId)
++  const live = useStoreSelector($sessionStates, states => {
++    const session = runtimeId ? states[runtimeId] : undefined
++    return session?.storedSessionId === sessionId ? session.usage : undefined
++  })
++  const spend = chatSpend(row, live)
++  if (!spend) return null
++
++  return (
++    <details
++      className="shrink-0 border-b border-(--ui-stroke-tertiary) px-3 py-1 text-xs text-(--ui-text-secondary) tabular-nums"
++      data-slot="chat-spend"
++    >
++      <summary className="cursor-pointer text-center hover:text-(--ui-text-primary)" title="Расходы за этот чат">
++        <span className="inline-flex max-w-full flex-wrap items-center justify-center gap-x-3 gap-y-1">
++          <span className="font-medium text-(--ui-text-primary)">{spend.amount}</span>
++          <span>{spend.total}</span>
++          <span>{spend.cache}</span>
++        </span>
++      </summary>
++      <div className="mx-auto max-h-24 max-w-3xl overflow-y-auto py-1 text-center leading-relaxed">
++        {spend.details}
++      </div>
++    </details>
++  )
++}
+diff --git a/apps/desktop/src/app/chat/index.tsx b/apps/desktop/src/app/chat/index.tsx
+index c635b022202d6d311c063b3967264e0ae579eaff..a5084991b38b2da527045046826258be4ecd7139 100644
+--- a/apps/desktop/src/app/chat/index.tsx
++++ b/apps/desktop/src/app/chat/index.tsx
+@@ -54,6 +54,7 @@ import { primaryRouteSelectedSessionId, routeSessionId } from '../routes'
+ 
+ import { ChatDropOverlay } from './chat-drop-overlay'
+ import { ChatHeader } from './chat-header'
++import { ChatSpend } from './chat-spend'
+ import {
+   composerAcceptsDrops,
+   composerShowsEmpty,
+@@ -752,6 +753,10 @@ const ChatViewContent = memo(function ChatViewContent({
+         />
+       )}
+ 
++      {selectedSessionId && !routeSessionMismatch && !setupChat && (
++        <ChatSpend key={selectedSessionId} runtimeId={activeSessionId} sessionId={selectedSessionId} />
++      )}
++
+       {/* Profile switch status (rail picks, bot wakes, paint-first sync). In
+           flow above the thread — never over it — and primary-only: a switch
+           re-homes the primary surface; a tile keeps showing its own session. */}
+diff --git a/apps/desktop/src/lib/chat-spend.test.ts b/apps/desktop/src/lib/chat-spend.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6915729e9a711230c6b43d70a8baab8707e6e9d
+--- /dev/null
++++ b/apps/desktop/src/lib/chat-spend.test.ts
+@@ -0,0 +1,43 @@
++import { describe, expect, it } from 'vitest'
++
++import { chatSpend } from './chat-spend'
++
++describe('Hermes RU · расходы в чате', () => {
++  it('суммирует раздельные счётчики, не дублирует рассуждения или кэш', () => {
++    const result = chatSpend({
++      api_call_count: 4,
++      input_tokens: 20,
++      cache_read_tokens: 70,
++      cache_write_tokens: 10,
++      output_tokens: 35,
++      reasoning_tokens: 8,
++      actual_cost_usd: 0.0023,
++      estimated_cost_usd: 0.004
++    })
++    expect(result?.amount).toBe('$0,0023')
++    expect(result?.total).toBe('135 ток.')
++    expect(result?.cache).toBe('Кэш 70%')
++    expect(result?.details).toContain('Из ответа на рассуждения 8')
++    expect(result?.details).toContain('Из кэша 70')
++  })
++
++  it('показывает оценку и не выдаёт отсутствие телеметрии за нулевую цену', () => {
++    expect(chatSpend()).toBeNull()
++    const spend = chatSpend({ input_tokens: 37, estimated_cost_usd: 0.004, cost_status: 'unknown' })
++    expect(spend?.amount).toBe('≈ $0,004')
++    expect(spend?.details).toContain('неполной')
++    expect(spend?.cache).toBe('Кэш —')
++    expect(chatSpend({ output_tokens: 8, actual_cost_usd: 0 })?.amount).toBe('Цена —')
++    expect(chatSpend({ output_tokens: 8, actual_cost_usd: 0, cost_status: 'actual' })?.amount).toBe('$0')
++  })
++
++  it('после возобновления не подменяет полную историю счётчиком нового сеанса', () => {
++    const row = { input_tokens: 20, cache_read_tokens: 80, output_tokens: 14, estimated_cost_usd: 0.01 }
++    const recent = { input: 2, output: 3, total: 5, calls: 1 }
++    expect(chatSpend(row, recent)?.total).toBe('114 ток.')
++    const live = chatSpend(row, { ...recent, input: 51, prompt: 150, output: 21, cache_hit_pct: 52 })
++    expect(live?.total).toBe('171 ток.')
++    expect(live?.cache).toBe('Кэш 52%')
++    expect(live?.amount).toBe('Цена —')
++  })
++})
+diff --git a/apps/desktop/src/lib/chat-spend.ts b/apps/desktop/src/lib/chat-spend.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7e8efd70927b3c97a8d2ebf6f98a941118cddad6
+--- /dev/null
++++ b/apps/desktop/src/lib/chat-spend.ts
+@@ -0,0 +1,61 @@
++import type { SessionInfo, UsageStats } from '@/types/hermes'
++
++type Summary = Partial<Pick<SessionInfo,
++  'actual_cost_usd' | 'api_call_count' | 'cache_read_tokens' | 'cache_write_tokens' | 'cost_status' |
++  'estimated_cost_usd' | 'input_tokens' | 'output_tokens' | 'reasoning_tokens'
++>>
++
++const count = new Intl.NumberFormat('ru-RU')
++const dollars = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 8 })
++const percent = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 })
++const valid = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
++const tokens = (n: unknown): number => valid(n) && Number.isSafeInteger(n) ? n : 0
++const money = (n: number) => n > 0 && n < 1e-8 ? '<$0,00000001' : '$' + dollars.format(n)
++
++function rateLabel(pct: number | null) {
++  if (pct === null) return 'Кэш —'
++  if (pct > 99.95 && pct < 100) return 'Кэш >99,9%'
++  if (pct > 0 && pct < 0.05) return 'Кэш <0,1%'
++  return 'Кэш ' + percent.format(pct) + '%'
++}
++
++// Persisted Hermes counters are disjoint. Prompt includes cache reads and writes.
++// A live counter reset after a resume must not overwrite larger stored totals.
++export function chatSpend(row?: Summary, live?: UsageStats | null) {
++  const reads = tokens(row?.cache_read_tokens)
++  const writes = tokens(row?.cache_write_tokens)
++  const storedIn = tokens(row?.input_tokens) + reads + writes
++  const storedOut = tokens(row?.output_tokens)
++  const liveIn = tokens(live?.prompt) || tokens(live?.input)
++  const liveOut = tokens(live?.output)
++  const newer = liveIn >= storedIn && liveOut >= storedOut && (liveIn > storedIn || liveOut > storedOut)
++  const input = newer ? liveIn : storedIn
++  const output = newer ? liveOut : storedOut
++  const calls = newer ? tokens(live?.calls) : tokens(row?.api_call_count)
++  if (!input && !output && !calls) return null
++
++  const reasoning = newer ? tokens(live?.reasoning) : tokens(row?.reasoning_tokens)
++  const hit = live?.cache_hit_pct
++  const livePct = valid(hit) && hit <= 100 ? hit : null
++  const pct = newer ? livePct : reads > 0 && input > 0 ? 100 * reads / input : null
++  const actual = newer ? undefined : row?.actual_cost_usd
++  const estimate = newer ? live?.cost_usd : row?.estimated_cost_usd
++  const quoted = valid(actual) && (actual > 0 || row?.cost_status === 'actual')
++  const price = quoted ? money(actual) : valid(estimate) && estimate > 0 ? '≈ ' + money(estimate) : 'Цена —'
++  const extra = ['Вход ' + count.format(input), 'Ответ ' + count.format(output)]
++  if (!newer && reads) extra.push('Из кэша ' + count.format(reads))
++  if (!newer && writes) extra.push('Запись в кэш ' + count.format(writes))
++  if (reasoning && reasoning <= output) extra.push('Из ответа на рассуждения ' + count.format(reasoning))
++  if (calls) extra.push('Запросы ' + count.format(calls))
++  if (pct === null) extra.push('Нет данных о чтении из кэша')
++  if (price === 'Цена —') extra.push('Стоимость не указана')
++  else if (!quoted) {
++    extra.push(row?.cost_status === 'unknown' ? 'Оценка Hermes может быть неполной' : 'Оценка Hermes по тарифу')
++  }
++  return {
++    amount: price,
++    cache: rateLabel(pct),
++    details: extra.join(' · '),
++    total: count.format(input + output) + ' ток.'
++  }
++}
+diff --git a/apps/desktop/src/store/sidebar-snapshot.ts b/apps/desktop/src/store/sidebar-snapshot.ts
+index fe8f3c59c847272a0c7d7240d86da544da106139..c5468cfc943c2ee81083dc49f17b05baaf3ea434 100644
+--- a/apps/desktop/src/store/sidebar-snapshot.ts
++++ b/apps/desktop/src/store/sidebar-snapshot.ts
+@@ -206,6 +206,11 @@ const SNAPSHOT_ROW_FIELDS = [
+   'model',
+   'input_tokens',
+   'output_tokens',
++  'cache_read_tokens',
++  'cache_write_tokens',
++  'reasoning_tokens',
++  'api_call_count',
++  'cost_status',
+   'actual_cost_usd',
+   'estimated_cost_usd',
+   'handoff_platform',
+@@ -321,6 +326,11 @@ function parseStoredRow(value: unknown): null | SessionInfo {
+     model: optionalString(row.model),
+     input_tokens: number(row.input_tokens),
+     output_tokens: number(row.output_tokens),
++    cache_read_tokens: optionalNonNegativeInt(row.cache_read_tokens),
++    cache_write_tokens: optionalNonNegativeInt(row.cache_write_tokens),
++    reasoning_tokens: optionalNonNegativeInt(row.reasoning_tokens),
++    api_call_count: optionalNonNegativeInt(row.api_call_count),
++    cost_status: optionalString(row.cost_status),
+     actual_cost_usd: optionalNumber(row.actual_cost_usd),
+     estimated_cost_usd: optionalNumber(row.estimated_cost_usd),
+     handoff_platform: optionalString(row.handoff_platform),
+diff --git a/apps/desktop/src/types/hermes.ts b/apps/desktop/src/types/hermes.ts
+index 61ee1efe4a4e5f0f7cc1513a232742641d877d3e..f954384b1f20570abda63d1d1c7d26bdef063b6e 100644
+--- a/apps/desktop/src/types/hermes.ts
++++ b/apps/desktop/src/types/hermes.ts
+@@ -694,6 +694,11 @@ export interface SessionInfo {
+    *  plain rows and branches. */
+   continuation_kind?: 'compression'
+   input_tokens: number
++  cache_read_tokens?: number
++  cache_write_tokens?: number
++  reasoning_tokens?: number
++  api_call_count?: number
++  cost_status?: null | string
+   /** Spend for the session, straight off the `sessions` row. `actual` is set
+    *  when the provider reported a price; `estimated` is our own pricing-table
+    *  math. Both are 0 on subscription auth that never quotes a price, which is
+@@ -1031,6 +1036,8 @@ export interface UsageStats {
+   avg_tps?: number
+   /** Session prompt-cache hit rate, 0–100. Omitted (not 0) when the provider reports no cache reads. */
+   cache_hit_pct?: number
++  prompt?: number
++  reasoning?: number
+   /** When the prompt cache goes cold, epoch seconds (a past value: cold now); absent while unknown. */
+   cache_warm_until?: number
+   calls: number
