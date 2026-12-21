@@ -43,6 +43,7 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Seller-Key "";
         proxy_set_header X-Seller-Probe "";
-        proxy_read_timeout 300s;
+        # Длинные ответы могут занимать более пяти минут. CRM ограничивает время запроса.
+        proxy_read_timeout 1800s;
     }
 }
