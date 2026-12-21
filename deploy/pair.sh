@@ -18,7 +18,7 @@ here="$(cd "$(dirname "$0")" && pwd -P)"
 crm="$HOME/ai-recruiter"
 source_dir="$HERMES_HOME/hermes-agent"
 unit="$HOME/.config/systemd/user/hermes-gateway.service"
-pin=cfee1c3e9808ac30b1e0c1121cfe48068d9afc57
+pin=1116ccaad1bf76c1eded9e54aa5acfa29559c9c1
 python3 - "$ip" <<'PY'
 from ipaddress import IPv4Address
 from socket import socket
